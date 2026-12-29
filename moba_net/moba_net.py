@@ -507,13 +507,15 @@ class MOBA_Net(nn.Module):
         scores = mask_cls.sigmoid()  # [100, 80]
         # labels = torch.arange(self.sem_seg_head.num_classes, device=self.device).unsqueeze(0).repeat(self.num_queries, 1).flatten(0, 1)
         labels = torch.arange(self.sem_seg_head.num_classes, device=self.device).unsqueeze(0).repeat(n_all_queries, 1).flatten(0, 1)
-        if n_outputs >= 1:
+        if n_outputs == 1:
             scores_per_image, topk_indices = scores.flatten(0, 1).topk(self.test_topk_per_image, sorted=False)  # select test_topk_per_image
         else:
-            # Hybrid Inference-Query Selection
+            # Hybrid Inference-Query Selection of the CDIF
+            # This part select the optimal predictions from the concatenated decoder outputs 
+            # (see moba_net/modeling/transformer_decoder/moba_decoder.py please)
             # select the top-1 score from each query
             scores_per_query, top1_indices = scores.flatten(0, 1).reshape(n_outputs, self.num_queries).transpose(0, 1).topk(1, dim=1, sorted=False)
-            # select the top-k queries from all queries
+            # select the top-m queries from all queries
             scores_per_image, topk_indices = scores_per_query.flatten(0, 1).topk(self.test_topk_per_image, sorted=False)  # select test_topk_per_image
             # map to original indice
             topk_indices = topk_indices + top1_indices.flatten(0,1)[topk_indices] * self.num_queries
