@@ -574,17 +574,15 @@ class MOBA_Decoder(nn.Module):
 
         # CDIF: the fused inference supervises the optimization during training,
         # while the adaptive fusion is omitted during testing and all raw
-        # inferences of the encoders and MOBA decoders are concatenated for the
-        # hybrid inference-query selection.
+        # inferences of four MOBA decoders are concatenated for the
+        # hybrid inference-query selection (see moba_net/moba_net.py please).
         out = {
-            'pred_logits': predictions_class[-1] if self.training else torch.cat((interm_outputs['pred_logits'], torch.stack(predictions_class[1:], dim=1).flatten(1, 2)), dim=1),
-            'pred_masks': predictions_mask[-1] if self.training else torch.cat((interm_outputs['pred_masks'], torch.stack(predictions_mask[1:], dim=1).flatten(1, 2)), dim=1),
-            'pred_boxes': out_boxes[-1] if self.training else torch.cat((interm_outputs['pred_boxes'], torch.stack(out_boxes[1:], dim=1).flatten(1, 2)), dim=1),
+            'pred_logits': predictions_class[-1] if self.training else torch.cat((torch.stack(predictions_class[1:], dim=1).flatten(1, 2)), dim=1),
+            'pred_masks': predictions_mask[-1] if self.training else torch.cat((torch.stack(predictions_mask[1:], dim=1).flatten(1, 2)), dim=1),
+            'pred_boxes': out_boxes[-1] if self.training else torch.cat((torch.stack(out_boxes[1:], dim=1).flatten(1, 2)), dim=1),
             'fused_logits': predictions_class[-1],
             'fused_masks': predictions_mask[-1],
-            'aux_outputs': self._set_aux_loss(
-                predictions_class[:-1] if self.mask_classification else None, predictions_mask[:-1],out_boxes[:-1]
-            )
+            'aux_outputs': []
         }
 
         if self.two_stage:
