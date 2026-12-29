@@ -318,20 +318,20 @@ class SPMOBA(nn.Module):
         patch_coords = patch_coords.unsqueeze(0).unsqueeze(0) # [1, 1, h, w, 2]
         dist_sq = ((patch_coords - centers) ** 2).sum(-1)      # [N, Len_q, h, w]
 
-        # 3. Gaussian prior, whose spread is annealed across decoders with
+        # 3. Eq. (3) Gaussian prior, whose spread is annealed across decoders with
         #    kappa_i in {4, 3, 2, 1}: S_xy = exp(-((x-cx)^2+(y-cy)^2) / (kappa_i * b_w * b_h))
         wh = ref_cur[:, :, 2:4].clamp(min=1e-6)
         kappa = float(max(4 - layer_id, 1))
         sigma_sq = (wh.prod(-1) * kappa).view(N, Len_q, 1, 1)
         spatial_prior = torch.exp(-dist_sq / sigma_sq)        # [N, Len_q, h, w]
 
-        # 4. align shape of attn_mask [N*k, Head, Len_q, h, w]
+        # 4. Eq. (4) align shape of attn_mask [N*k, Head, Len_q, h, w]
         spatial_prior = spatial_prior.unsqueeze(1).unsqueeze(1).repeat(1, self.k, self.n_heads, 1, 1, 1)
         spatial_prior = spatial_prior.view(N * self.k, self.n_heads, Len_q, h, w)
         # element-wise product forms the unnormalized posterior attention field
         masked_prob = masked_prob * spatial_prior
 
-        # 5. fixed support circle around each reference box, positions outside it
+        # 5. Eq. (5) fixed support circle around each reference box, positions outside it
         #    are suppressed with the negative constant zeta = -10
         half_w = (ref_cur[:, :, 2:3] / 2).unsqueeze(-1)  # [N, Len_q, 1, 1]
         half_h = (ref_cur[:, :, 3:4] / 2).unsqueeze(-1)  # [N, Len_q, 1, 1]
@@ -342,12 +342,18 @@ class SPMOBA(nn.Module):
         px = patch_coords[..., 0]  # [1, 1, h, w]
         py = patch_coords[..., 1]
 
-        margin = 5.0
+        # circumscribed circle
+        # radius of the circumscribed circle of each reference box: half the diagonal
+        r = torch.sqrt(half_w ** 2 + half_h ** 2)
         # [1,1,h,w] vs [N,Len_q,1,1] -> [N,Len_q,h,w]
-        in_range = (px > cx - half_w * margin) & (px < cx + half_w * margin) & \
-                   (py > cy - half_h * margin) & (py < cy + half_h * margin)
+        in_range = ((px - cx) ** 2 + (py - cy) ** 2) < r ** 2
+        
+        # circumscribed ellipse of each reference box (for parameter analysis only): semi-axes sqrt(2)*half_w and sqrt(2)*half_h
+        # in_range = ((px - cx) ** 2 / (2.0 * half_w ** 2) + (py - cy) ** 2 / (2.0 * half_h ** 2)) < 1.0
+        
         # in_range: [N, Len_q, h, w]
         in_range = in_range.unsqueeze(1).unsqueeze(1).repeat(1, self.k, self.n_heads, 1, 1, 1).view(N*self.k, self.n_heads, Len_q, h, w)
+
         # sampling
         boltzmann_mask = masked_prob.masked_fill(~in_range, -10.0) * (-1.)
         boltzmann_mask = boltzmann_mask.flatten(-2)
@@ -477,7 +483,7 @@ class SPMOBA(nn.Module):
                 # random sampling
                 boltzmann_mask = (torch.rand_like(boltzmann_prob) < masked_prob).bool()
                 
-            # combine with original mask
+            # combine with original mask (from continuous to Boolean)
             attn_mask = torch.logical_and(
                 (attn_mask < threshold).bool(), boltzmann_mask
             )
