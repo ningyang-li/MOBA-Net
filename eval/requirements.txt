@@ -1,0 +1,5 @@
+numpy
+pycocotools
+Pillow
+opencv-python-headless
+torch
