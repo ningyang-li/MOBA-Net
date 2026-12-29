@@ -107,7 +107,20 @@ Following the protocol in our paper, the original training set of each dataset i
 
 **Split protocol.** Parameter-setting and ablation experiments are trained on the training set and evaluated on the validation set. The final model and all compared methods are trained on the combination of the training and validation sets and evaluated on the test set. The split manifests are defined by the image lists in the three annotation files of each dataset (`instances_sem_train2017.json`, `instances_sem_val2017.json`, and `instances_sem_test2017.json`).
 
-**Random seeds.** All experiments are repeated five times under five fixed seeds (42, 43, 44, 45, and 46) shared by all methods, and the average results and standard deviations of the five runs are reported. The only source of randomness across the five runs is the Xavier initialization of the network parameters, which varies with the random seed; the data ordering, optimizer settings, and data split are kept fixed.
+**Random seeds.** All experiments are repeated five times under five fixed seeds (42, 43, 44, 45, and 46), which are shared by all methods. The data splits and data-loading order are fixed across runs.
+
+The `SEED` field at the top of each configuration file is set to 42 as an example. The remaining seeds can be specified through command-line overrides without editing the configuration file.
+
+For each run, `train_net.py` calls `seed_all_rng(cfg.SEED)` to seed Python, NumPy, and PyTorch. These repeated runs capture variability from parameter initialization and other seeded stochastic operations. The mean and standard deviation over the five runs are reported.
+
+The potentially stochastic operations are used as follows:
+
+- **Random point sampling.** This operation is inherited from Mask2Former and MaskDINO for bipartite matching and mask-loss approximation. Mask2Former reports in Table 5 that sampled-point loss calculation reduces training memory without affecting performance.
+- **Noisy top-k gating.** Gaussian noise is added to the expert-routing logits only during training to encourage exploration of alternative experts. No gating noise is introduced during evaluation.
+- **Denoising perturbations.** Label and box perturbations are used only during training to implement the denoising supervision inherited from MaskDINO. Since all three datasets contain one foreground category, label perturbation does not alter the class identity. Box perturbation remains active during training. The denoising branch is not used during evaluation.
+- **Random Bernoulli sampling.** This operation is used only in the random-sampling ablation and is not used by the proposed Gaussian-guided strategy.
+- **Dropout.** Dropout is disabled in the released configuration.
+
 
 **Best-checkpoint selection.** The best checkpoint (`model_best.pth`) is selected based on the highest instance-segmentation AP50 (Ins-AP50) on the validation set.
 
@@ -126,7 +139,26 @@ python train_net.py --num-gpus 1 --config-file configs/moba_R50_LU.yaml
 python train_net.py --num-gpus 1 --config-file configs/moba_R50_LRO-L4.yaml
 ```
 
-To resume training or fine-tune from a checkpoint:
+### Running the Five Random Seeds
+
+The following example runs MOBA-Net on ChangE dataset with all five seeds:
+
+```bash
+for seed in 42 43 44 45 46; do
+  python train_net.py \
+    --num-gpus 1 \
+    --config-file configs/moba_R50_ChangE.yaml \
+    SEED ${seed} \
+    OUTPUT_DIR output/ChangE/seed${seed}
+done
+```
+
+For LU and LRO-L4 datasets, replace the configuration file and output directory with:
+
+- `configs/moba_R50_LU.yaml` and `output/LU/seed${seed}`;
+- `configs/moba_R50_LRO-L4.yaml` and `output/LRO-L4/seed${seed}`.
+
+### To resume training or fine-tune from a checkpoint:
 
 ```bash
 python train_net.py --num-gpus 1 --config-file configs/moba_R50_ChangE.yaml \
